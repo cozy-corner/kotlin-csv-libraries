@@ -22,15 +22,23 @@ class ReadBenchmark {
     lateinit var library: Library
 
     private lateinit var bytes: ByteArray
+    private lateinit var columns: List<String>
 
     @Setup
     fun setup() {
-        bytes = DataGenerator.generate(dataset, rowCount = 200_000).bytes
+        val csv = DataGenerator.generate(dataset, rowCount = 200_000)
+        bytes = csv.bytes
+        columns = csv.rows.first()
     }
 
     @Benchmark
     fun read(blackhole: Blackhole) {
         library.read(bytes, BlackholeSink(blackhole))
+    }
+
+    @Benchmark
+    fun readWithHeader(blackhole: Blackhole) {
+        library.readWithHeader(bytes, columns, BlackholeSink(blackhole))
     }
 
     private class BlackholeSink(private val blackhole: Blackhole) : RowSink {
