@@ -15,7 +15,7 @@ Kotlin から使える CSV パーサー 7 つを、**読み込み速度**、**�
 ## 結論
 
 - **基本は FastCSV。** 特殊文字なしのデータでは最速、カンマ・改行・クォート入りでは univocity と誤差の範囲で並ぶ。依存ゼロ（100 KB）で一番軽く、更新も続いている。
-- **データクラスへの変換まで任せたいなら Jackson CSV。** 7 つの中で唯一、ヘッダー名から Kotlin のデータクラスへの変換と型変換（`"30"` → `Int`）を自動でやれる（OpenCSV と univocity の bean 変換は、データクラスには引数なしコンストラクタがないため失敗する）。速度も FastCSV の 1.2〜1.9 倍程度に収まる。ただし依存は一番重い（kotlin-reflect 込みで 5.7 MB）ので、すでに Jackson を使っているプロジェクト向き。
+- **データクラスへの変換まで任せたいなら Jackson CSV。** 7 つの中で唯一、ヘッダー名から Kotlin のデータクラスへの変換と型変換（`"30"` → `Int`）を自動でやれる（OpenCSV と univocity の bean 変換は、データクラスには引数なしコンストラクタがないため失敗する）。速度も、ヘッダー名で列を引く読み方で FastCSV の 1.4〜1.9 倍程度に収まる（データクラスへの変換そのものは測っていない）。ただし依存は一番重い（kotlin-reflect 込みで 5.7 MB）ので、すでに Jackson を使っているプロジェクト向き。
 - **Kotlin らしい API や Multiplatform が欲しいなら kotlin-csv 2.x。** 速度は FastCSV の約 2〜3 倍遅いが、Commons CSV と同程度。
 - **kotlin-csv 1.x は乗り換えを勧める。** FastCSV の 13〜14 倍遅く、割り当てメモリも最大。2.x でパーサーが作り直され、速度は約 5〜7 倍改善している。
 - **書き味は、単純な読み込みではほぼ差がない。** どれも 3〜5 行で書ける。差が出るのは既定値の落とし穴（OpenCSV のバックスラッシュ、univocity の空欄 → `null`）と、データクラスへの自動変換の有無（Jackson のみ）。
@@ -55,6 +55,40 @@ Kotlin から使える CSV パーサー 7 つを、**読み込み速度**、**�
 - OpenCSV は特殊文字なしでは中位だが、クォート入りでは 3.5 倍遅くなり、割り当ても 3 倍に増える。
 - 生データは [`results/2026-11-30-read.json`](results/2026-11-30-read.json)。
 
+### ヘッダー付きで読む
+
+同じ CSV を各ライブラリのヘッダー API で読み、1 行ごとに 10 列すべてを列名で引いて `String` として取り出すまでの時間。「書き味」のサンプルと同じ読み方。
+
+**特殊文字なし**
+
+| ライブラリ | ms/op | ± | FastCSV 比 | 割り当て MB/op | ヘッダーなし比 |
+|---|---:|---:|---:|---:|---:|
+| FastCSV | 67.9 | 3.0 | 1.0 | 131 | 1.48 |
+| univocity | 87.9 | 7.4 | 1.3 | 138 | 1.65 |
+| OpenCSV | 111.1 | 18.3 | 1.6 | 293 | 1.22 |
+| Jackson CSV | 130.7 | 9.9 | 1.9 | 227 | 1.47 |
+| Commons CSV | 188.1 | 136.4 | 2.8 | 134 | 1.35 |
+| kotlin-csv 2.x | 202.6 | 30.7 | 3.0 | 307 | 1.47 |
+| kotlin-csv 1.x | 749.3 | 72.7 | 11.0 | 609 | 1.17 |
+
+**カンマ・改行・ダブルクォート・日本語入り**
+
+| ライブラリ | ms/op | ± | FastCSV 比 | 割り当て MB/op | ヘッダーなし比 |
+|---|---:|---:|---:|---:|---:|
+| FastCSV | 122.5 | 11.6 | 1.0 | 148 | 1.22 |
+| univocity | 134.3 | 17.9 | 1.1 | 154 | 1.36 |
+| Jackson CSV | 166.7 | 67.7 | 1.4 | 243 | 1.40 |
+| Commons CSV | 218.9 | 41.5 | 1.8 | 151 | 1.11 |
+| kotlin-csv 2.x | 237.6 | 21.3 | 1.9 | 323 | 1.30 |
+| OpenCSV | 344.7 | 21.5 | 2.8 | 673 | 1.10 |
+| kotlin-csv 1.x | 1332.1 | 55.2 | 10.9 | 1542 | 1.03 |
+
+- 順位はヘッダーなしとほぼ同じで、FastCSV が最速。どのライブラリも 1.0〜1.7 倍ほど遅くなる。
+- 行ごとに `Map` を作るライブラリ（Jackson、kotlin-csv、OpenCSV）は割り当てが 1.1〜1.7 倍に増える。FastCSV、univocity、Commons CSV は 1.1 倍以内に収まる。
+- 「ヘッダーなし比」は上の表との比で、別の回に測った値どうしを割っている。回ごとの揺れも含まれる。
+- Commons CSV（特殊文字なし）と Jackson CSV（特殊文字入り）は、計測の途中で 1〜2 回だけ遅い回があり、`±` が大きい（Commons CSV は 160 ms 前後の回が続いた中に 243 ms と 206 ms の回、Jackson CSV は 155 ms 前後の中に 195 ms と 172 ms の回）。
+- 生データは [`results/2026-11-30-read-with-header.json`](results/2026-11-30-read-with-header.json)。
+
 ### 測り方
 
 - ベンチ本体は [`src/jmh/kotlin/csvbench/ReadBenchmark.kt`](src/jmh/kotlin/csvbench/ReadBenchmark.kt)、各ライブラリの読み方は [`src/main/kotlin/csvbench/Parsers.kt`](src/main/kotlin/csvbench/Parsers.kt)。
@@ -64,6 +98,7 @@ Kotlin から使える CSV パーサー 7 つを、**読み込み速度**、**�
 - 全ライブラリの読み取り結果が RFC 4180 どおりに揃うよう、既定値を次のように合わせている。
   - OpenCSV: 既定の `CSVParser` はバックスラッシュをエスケープとして扱う（`C:\dir\file` が `C:dirfile` になる）ので、`RFC4180Parser` を使う。
   - univocity: 既定では空フィールドを `null` にする（`a,,"",d` が `[a, null, null, d]`）ので、`nullValue` と `emptyValue` を `""` にする。長いフィールド用に `maxCharsPerColumn = -1` にする。
+- ヘッダー付きでは、kotlin-csv は `withHeader()` / `readAllWithHeaderAsSequence()`、Commons CSV は `setHeader()` + `setSkipHeaderRecord(true)`、FastCSV は `ofNamedCsvRecord`、univocity は `isHeaderExtractionEnabled` + `parseNextRecord()`、Jackson は `Map<String, String>` + `CsvSchema.emptySchema().withHeader()`、OpenCSV は `CSVReaderHeaderAware`（`RFC4180Parser` 付き）を使う。
 - 揃えた結果が正しいことは [`LibraryReadTest`](src/test/kotlin/csvbench/LibraryReadTest.kt) で確かめている。
 
 ### 環境と限界
@@ -189,6 +224,6 @@ CSVReaderHeaderAware(InputStreamReader(input, Charsets.UTF_8)).use { csv ->
 
 ```sh
 ./gradlew test   # ライブラリの振る舞いのテストと、書き味サンプルのテスト
-./gradlew jmh    # ベンチマーク（約 20 分）。結果は build/results/jmh/results.json
+./gradlew jmh    # ベンチマーク（ヘッダーなし・ヘッダー付きで約 40 分）。結果は build/results/jmh/results.json
 ./gradlew dependencySizes  # ライブラリごとの推移的な依存と jar サイズ
 ```
