@@ -38,3 +38,33 @@ jmh {
     profilers.set(listOf("gc"))
     resultFormat.set("JSON")
 }
+
+tasks.register("dependencySizes") {
+    description = "Prints the transitive runtime dependencies of each CSV library, resolved in isolation."
+    val libraries = mapOf(
+        "kotlin-csv 2.x" to listOf("com.jsoizo:kotlin-csv-jvm:2.1.0"),
+        "kotlin-csv 1.x" to listOf("com.github.doyaaaaaken:kotlin-csv-jvm:1.10.0"),
+        "Commons CSV" to listOf("org.apache.commons:commons-csv:1.14.1"),
+        "FastCSV" to listOf("de.siegmar:fastcsv:4.4.1"),
+        "univocity" to listOf("com.univocity:univocity-parsers:2.9.1"),
+        "Jackson CSV" to listOf(
+            "com.fasterxml.jackson.dataformat:jackson-dataformat-csv:2.23.0",
+            "com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0",
+        ),
+        "OpenCSV" to listOf("com.opencsv:opencsv:5.12.0"),
+    )
+    doLast {
+        for ((name, coordinates) in libraries) {
+            val configuration = project.configurations.detachedConfiguration(
+                *coordinates.map { project.dependencies.create(it) }.toTypedArray(),
+            )
+            val artifacts = configuration.resolvedConfiguration.resolvedArtifacts
+                .filterNot { it.moduleVersion.id.group == "org.jetbrains.kotlin" && it.name.startsWith("kotlin-stdlib") }
+                .filterNot { it.moduleVersion.id.group == "org.jetbrains" && it.name == "annotations" }
+                .sortedBy { it.name }
+            val totalKb = artifacts.sumOf { it.file.length() } / 1024
+            println("## $name: ${artifacts.size} jars, $totalKb KB")
+            artifacts.forEach { println("  ${it.moduleVersion.id} ${it.file.length() / 1024} KB") }
+        }
+    }
+}
